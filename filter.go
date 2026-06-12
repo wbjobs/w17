@@ -4,13 +4,13 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/hexya-addons/web/odooproxy"
 	"github.com/hexya-erp/hexya/src/models"
 	"github.com/hexya-erp/hexya/src/models/fields"
-	"github.com/hexya-erp/hexya/src/tools/strutils"
 	"github.com/hexya-erp/pool/h"
 	"github.com/hexya-erp/pool/m"
 	"github.com/hexya-erp/pool/q"
@@ -56,10 +56,15 @@ func filter_Copy(rs m.FilterSet, overrides m.FilterData) m.FilterSet {
 // Filter is considered the same if it has the same name (case insensitive) and the same user (if it has one).
 func filter_CreateOrReplace(rs m.FilterSet, vals m.FilterData) m.FilterSet {
 	if vals.HasDomain() {
-		dom := strutils.MarshalToJSONString(vals.Domain())
-		dom = strings.Replace(dom, "false", "False", -1)
-		dom = strings.Replace(dom, "true", "True", -1)
-		vals.SetDomain(dom)
+		domStr := vals.Domain()
+		var dom interface{}
+		if err := json.Unmarshal([]byte(domStr), &dom); err == nil {
+			dom = convertDomainBools(dom)
+			if b, err := json.Marshal(dom); err == nil {
+				domStr = string(b)
+			}
+		}
+		vals.SetDomain(domStr)
 	}
 	vals.SetResModel(odooproxy.ConvertModelName(vals.ResModel()))
 
@@ -133,6 +138,31 @@ func filter_GetActionCondition(_ m.FilterSet, action int64) q.FilterCondition {
 		return q.Filter().Action().Equals(action).Or().Action().IsNull()
 	}
 	return q.Filter().Action().IsNull()
+}
+
+// convertDomainBools recursively walks a JSON-deserialized domain
+// and converts Go bool values to Python-style bool strings
+// (true -> "True", false -> "False"). Non-bool values are left untouched.
+func convertDomainBools(v interface{}) interface{} {
+	switch val := v.(type) {
+	case bool:
+		if val {
+			return "True"
+		}
+		return "False"
+	case []interface{}:
+		for i, item := range val {
+			val[i] = convertDomainBools(item)
+		}
+		return val
+	case map[string]interface{}:
+		for k, item := range val {
+			val[k] = convertDomainBools(item)
+		}
+		return val
+	default:
+		return v
+	}
 }
 
 func init() {

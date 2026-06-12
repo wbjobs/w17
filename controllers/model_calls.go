@@ -381,7 +381,7 @@ func SearchRead(uid int64, params SearchReadParams) (res *webtypes.SearchReadRes
 			Order:  params.Sort,
 		}
 		data := searchReadAdapter(rs, "SearchRead", []interface{}{srp}).([]models.RecordData)
-		length := rs.Call("AddDomainLimitOffset", srp.Domain, 0, srp.Offset, srp.Order).(models.RecordSet).Collection().SearchCount()
+		length := rs.Call("AddDomainLimitOffset", srp.Domain, -1, 0, srp.Order).(models.RecordSet).Collection().SearchCount()
 		res = &webtypes.SearchReadResult{
 			Records: data,
 			Length:  length,
