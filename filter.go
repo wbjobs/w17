@@ -4,6 +4,7 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -57,8 +58,10 @@ func filter_Copy(rs m.FilterSet, overrides m.FilterData) m.FilterSet {
 func filter_CreateOrReplace(rs m.FilterSet, vals m.FilterData) m.FilterSet {
 	if vals.HasDomain() {
 		dom := strutils.MarshalToJSONString(vals.Domain())
-		dom = strings.Replace(dom, "false", "False", -1)
-		dom = strings.Replace(dom, "true", "True", -1)
+		var parsed interface{}
+		if err := json.Unmarshal([]byte(dom), &parsed); err == nil {
+			dom = domainToPythonString(parsed)
+		}
 		vals.SetDomain(dom)
 	}
 	vals.SetResModel(odooproxy.ConvertModelName(vals.ResModel()))
@@ -100,6 +103,34 @@ func filter_CreateOrReplace(rs m.FilterSet, vals m.FilterData) m.FilterSet {
 		return matchingFilter
 	}
 	return rs.Create(values)
+}
+
+// domainToPythonString serializes a parsed JSON domain to a string using
+// Python-style boolean literals (True/False) instead of the JSON ones
+// (true/false), while leaving every other value untouched. In particular string
+// values that merely contain the substrings "true" or "false" (such as
+// "false_positive") are preserved, which a blind strings.Replace over the whole
+// JSON string would have corrupted.
+func domainToPythonString(v interface{}) string {
+	switch val := v.(type) {
+	case bool:
+		if val {
+			return "True"
+		}
+		return "False"
+	case []interface{}:
+		parts := make([]string, len(val))
+		for i, e := range val {
+			parts[i] = domainToPythonString(e)
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			log.Panic("Unable to marshal filter domain value", "value", v, "error", err)
+		}
+		return string(b)
+	}
 }
 
 // CheckGlobalDefault checks if there is a global default for the ResModel requested.
